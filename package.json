@@ -1,0 +1,28 @@
+{
+  "name": "krillgrid",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build-web.js",
+    "prestart": "npm run build",
+    "start": "node --env-file-if-exists=.env src/index.js",
+    "prepreview": "npm run build",
+    "preview": "node --env-file-if-exists=.env src/index.js --preview",
+    "test": "node --test",
+    "precheck": "npm run build",
+    "check": "node --env-file-if-exists=.env src/index.js --check",
+    "check:decision": "node --env-file-if-exists=.env src/index.js --check-decision"
+  },
+  "dependencies": {
+    "discord.js": "14.28.1"
+  },
+  "devDependencies": {
+    "@discord/embedded-app-sdk": "2.5.0",
+    "@fontsource/pixelify-sans": "5.3.0",
+    "esbuild": "0.28.2"
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "rotationStart": "2030-01-01",
+  "rotation": [
+    [
+      {
+        "id": "sample-join-fabric",
+        "prompt": "Name a way to join two pieces of fabric.",
+        "rule": "Accept techniques or materials that can attach one piece of fabric to another.",
+        "answers": [
+          {"name":"sewing","tier":"drift","aliases":["sew","stitching"]},
+          {"name":"fabric glue","tier":"current"},
+          {"name":"safety pin","tier":"vent"},
+          {"name":"needle felting","tier":"trench"}
+        ]
+      },
+      {
+        "id": "sample-downhill",
+        "prompt": "Name something that rolls downhill without a motor.",
+        "rule": "Accept objects that can roll down a slope under gravity or a gentle push.",
+        "answers": [
+          {"name":"ball","tier":"drift"},
+          {"name":"barrel","tier":"current"},
+          {"name":"pine cone","tier":"vent","aliases":["pinecone"]},
+          {"name":"wheel of cheese","tier":"trench"}
+        ]
+      },
+      {
+        "id": "sample-shadow",
+        "prompt": "Name an object whose outline is easy to recognize in a shadow.",
+        "rule": "Accept real objects with a distinctive silhouette in a familiar pose or orientation.",
+        "answers": [
+          {"name":"umbrella","tier":"drift"},
+          {"name":"bicycle","tier":"current","aliases":["bike"]},
+          {"name":"scissors","tier":"vent"},
+          {"name":"weather vane","tier":"trench","aliases":["weathervane"]}
+        ]
+      },
+      {
+        "id": "sample-freezer-label",
+        "prompt": "What might someone label before putting it in the freezer?",
+        "rule": "Accept things people plausibly freeze in labeled containers or wrappers.",
+        "answers": [
+          {"name":"leftovers","tier":"drift"},
+          {"name":"frozen soup","tier":"current","aliases":["soup"]},
+          {"name":"stock cubes","tier":"vent"},
+          {"name":"sourdough starter","tier":"trench"}
+        ]
+      },
+      {
+        "id": "sample-four-letter-animal",
+        "prompt": "Name an animal with a four-letter English name.",
+        "rule": "Accept real animals with a single-word English name containing exactly four letters.",
+        "letterCount": 4,
+        "answers": [
+          {"name":"bear","tier":"drift"},
+          {"name":"frog","tier":"drift"},
+          {"name":"orca","tier":"current"},
+          {"name":"ibis","tier":"vent"},
+          {"name":"myna","tier":"trench"}
+        ]
+      },
+      {
+        "id": "sample-cement-pattern",
+        "prompt": "Name something that could leave a pattern in wet cement.",
+        "rule": "Accept objects, materials or animals that could leave a visible impression in wet cement.",
+        "answers": [
+          {"name":"shoe","tier":"drift","aliases":["shoe sole"]},
+          {"name":"leaf","tier":"current"},
+          {"name":"bicycle tire","tier":"vent","aliases":["bicycle tyre","bike tire"]},
+          {"name":"lace","tier":"trench"}
+        ]
+      },
+      {
+        "id": "sample-stone-ending",
+        "prompt": "Name a rock or mineral whose name ends with the letters stone.",
+        "rule": "Accept geological materials whose English names end in stone.",
+        "answerSuffix": "stone",
+        "answers": [
+          {"name":"limestone","tier":"drift"},
+          {"name":"sandstone","tier":"drift"},
+          {"name":"moonstone","tier":"vent"},
+          {"name":"soapstone","tier":"vent"},
+          {"name":"ironstone","tier":"trench"},
+          {"name":"ragstone","tier":"lantern"}
+        ]
+      }
+    ]
+  ],
+  "dated": {}
+}

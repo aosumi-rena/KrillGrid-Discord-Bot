@@ -1,0 +1,13 @@
+services:
+  bot:
+    build: .
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${KRILLGRID_BIND:-127.0.0.1}:${KRILLGRID_WEB_PORT:-8787}:8787"
+    volumes:
+      - krillgrid-data:/var/lib/krillgrid
+
+volumes:
+  krillgrid-data:
