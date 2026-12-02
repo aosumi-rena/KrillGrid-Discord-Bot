@@ -50,6 +50,10 @@ export function openStore(filename) {
   const crew = db.prepare('SELECT * FROM crews WHERE channel = ? AND day = ?');
   const readRuling = db.prepare('SELECT result FROM rulings WHERE question = ? AND guess = ?');
   const writeRuling = db.prepare('INSERT OR IGNORE INTO rulings VALUES (?, ?, ?)');
+  const writeAcceptedRuling = db.prepare(
+    'INSERT INTO rulings VALUES (?, ?, ?) ON CONFLICT (question, guess) DO UPDATE SET result = excluded.result'
+    + " WHERE json_extract(rulings.result, '$.tier') = 'miss'",
+  );
 
   function record({ day, user, round, channel, result, now, expectedDeadline, expectedCheck }) {
     return transaction(() => {
@@ -156,13 +160,14 @@ export function openStore(filename) {
     },
     remember(question, key, canonical, result) {
       return transaction(() => {
-        let decision = JSON.stringify(result);
-        if (canonical) {
-          writeRuling.run(question, canonical, decision);
-          const canonicalDecision = readRuling.get(question, canonical).result;
-          if (JSON.parse(canonicalDecision).tier !== 'miss') decision = canonicalDecision;
+        const decision = JSON.stringify(result);
+        if (canonical && result.tier !== 'miss') {
+          writeAcceptedRuling.run(question, canonical, decision);
+          const shared = readRuling.get(question, canonical).result;
+          writeAcceptedRuling.run(question, key, shared);
+        } else {
+          writeRuling.run(question, key, decision);
         }
-        writeRuling.run(question, key, decision);
         return JSON.parse(readRuling.get(question, key).result);
       });
     },

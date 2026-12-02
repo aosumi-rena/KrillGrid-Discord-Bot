@@ -2,6 +2,7 @@ import { DiscordSDK } from '@discord/embedded-app-sdk';
 import '@fontsource/pixelify-sans/latin-600.css';
 import './app.css';
 import { createOcean } from './ocean.js';
+import { createSounds } from './sounds.js';
 
 const frameParams = new URLSearchParams(location.search);
 const discordMobile = frameParams.has('frame_id') && frameParams.get('platform') === 'mobile';
@@ -16,6 +17,7 @@ const answer = element('answer');
 const submit = element('submit');
 const skip = element('skip');
 const nextQuestion = element('next');
+const sounds = createSounds(element('sound-toggle'));
 const touchKeyboard = () => discordMobile || matchMedia('(pointer: coarse)').matches;
 const views = [...document.querySelectorAll('[data-view]')];
 const phases = ['surface', 'round', 'ruling', 'report'];
@@ -216,6 +218,7 @@ function useState(next, { initial = false, showNewResult = false } = {}) {
 
 async function play(action, extra = {}) {
   if (busy || !state || (reading && phase === 'round' && ['answer', 'skip', 'timeout'].includes(action))) return;
+  if (action !== 'timeout') sounds.unlock();
   const checking = action === 'answer' || action === 'timeout';
   if (checking) pausedRemaining = Math.max(0, state.deadline - (Date.now() + clockOffset));
   busy = true;
@@ -229,6 +232,13 @@ async function play(action, extra = {}) {
     const data = await api(action, payload);
     pausedRemaining = null;
     useState(data, { showNewResult: true });
+    if (data.day === payload.day && data.edition === payload.edition) {
+      if (data.round > payload.round) {
+        const tier = data.results.at(-1).tier;
+        sounds.play(tier === 'miss' ? 'empty' : tier === 'trench' || tier === 'lantern' ? 'rare' : 'accepted');
+      } else if (action === 'round' && data.deadline !== null) sounds.play('dive');
+      else if (action === 'answer' && data.notice) sounds.play('retry');
+    }
   } catch (error) {
     text(status, error.message);
     if (error.status === 401 || error.status === 403) {
@@ -397,6 +407,7 @@ async function load() {
 
 async function startDive() {
   if (connecting) return;
+  sounds.unlock();
   connecting = true;
   retrySignIn = false;
   element('surface').dataset.connection = 'connecting';
@@ -462,6 +473,8 @@ element('begin').addEventListener('click', startDive);
 nextQuestion.addEventListener('click', () => {
   if (state.round !== config.rounds) play('round');
   else {
+    sounds.unlock();
+    sounds.play('complete');
     phase = 'report';
     render();
   }

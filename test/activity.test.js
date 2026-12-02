@@ -126,7 +126,7 @@ test('the web API waits for Start and judges the draft sent at zero', async (t) 
   time = round.deadline + descentGraceMs / 2;
   const scored = await api('timeout', body(round, { answer: 'sewwing' }));
   assert.equal(scored.round, 1);
-  assert.equal(scored.results[0].answer, 'sewing');
+  assert.equal(scored.results[0].answer, 'Sewing');
   const next = await api('round', body(scored));
   assert.match(next.prompt, /rolls downhill/);
   time = next.deadline;

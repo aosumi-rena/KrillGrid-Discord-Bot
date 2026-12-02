@@ -18,7 +18,8 @@
     "check:decision": "node --env-file-if-exists=.env src/index.js --check-decision"
   },
   "dependencies": {
-    "discord.js": "14.28.1"
+    "discord.js": "14.28.1",
+    "pluralize": "8.0.0"
   },
   "devDependencies": {
     "@discord/embedded-app-sdk": "2.5.0",

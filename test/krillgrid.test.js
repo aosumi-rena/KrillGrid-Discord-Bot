@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
+import { formatAnswer } from '../src/answer-format.js';
 import { loadConfig } from '../src/config.js';
 import { createDecider } from '../src/decision.js';
 import { createGame } from '../src/game.js';
@@ -20,11 +21,11 @@ const tomorrow = '2030-01-02';
 const channel = 'test-channel';
 const readMs = READ_SECONDS * 1000;
 
-function setup(t, decide = async () => assert.fail('A curated or cached guess called the judge')) {
+function setup(t, decide = async () => assert.fail('A curated or cached guess called the judge'), pack = puzzles) {
   let time = Date.parse(day + 'T01:00:00Z');
   const store = openStore(':memory:');
   t.after(() => store.close());
-  const game = createGame({ config, puzzles, store, speller, decide, now: () => time });
+  const game = createGame({ config, puzzles: pack, store, speller, decide, now: () => time });
   return { store, game, jump: (ms) => { time += ms; } };
 }
 
@@ -42,7 +43,7 @@ test('shares the daily slate and scores a corrected curated answer once', async 
   jump(1);
   const scored = await game.submit(opened, 'sewwing');
   assert.equal(scored.dive.round, 1);
-  assert.deepEqual(scored.dive.results[0], { tier: 'drift', answer: 'sewing', correction: 'sewwing' });
+  assert.deepEqual(scored.dive.results[0], { tier: 'drift', answer: 'Sewing', correction: 'sewwing' });
   const stale = await game.submit(opened, 'sewing');
   assert.equal(stale.changed, false);
   assert.equal(stale.dive.points, 1);
@@ -100,6 +101,157 @@ test('deduplicates concurrent rulings and caches completed checks', async (t) =>
   assert.deepEqual(results[0].dive.results, results[1].dive.results);
   assert.equal((await game.submit(player3, 'hem tape')).dive.points, 6);
   assert.equal(count, 1);
+});
+
+test('singular, plural and approved equivalent labels share one unlisted ruling', async (t) => {
+  const [first, ...rest] = puzzles.forDay(day);
+  const question = {
+    ...first,
+    equivalentAnswers: [{ name: 'hemming tape', aliases: ['fusible hem tape'] }],
+  };
+  let calls = 0;
+  const { game, jump } = setup(t, async ({ answer, equivalentTerms }) => {
+    calls += 1;
+    assert.equal(answer, 'hemming tape');
+    assert.deepEqual(equivalentTerms, { 'hemming tape': ['fusible hem tape'] });
+    return { tier: 'vent', answer };
+  }, { forDay: () => [question, ...rest] });
+  const inputs = ['hemming tapes', 'Hemming tape', 'fusible hem tapes'];
+  const rounds = inputs.map((_, i) => game.startRound(game.context(day, 'player' + i, channel)));
+  jump(readMs);
+  const results = await Promise.all(rounds.map((round, i) => game.submit(round, inputs[i])));
+  for (const { dive } of results) {
+    assert.equal(dive.points, 6);
+    assert.equal(dive.results[0].answer, 'Hemming Tape');
+  }
+  assert.equal(calls, 1);
+});
+
+test('a typo in an equivalent label carries context into the judge and shares the canonical tier', async (t) => {
+  const [first, ...rest] = puzzles.forDay(day);
+  const question = {
+    ...first,
+    equivalentAnswers: [{ name: 'hemming tape', aliases: ['iron-on fabric adhesive'] }],
+  };
+  let calls = 0;
+  const decide = createDecider(config.decision, async (_url, request) => {
+    calls += 1;
+    const state = JSON.parse(JSON.parse(request.body).input);
+    assert.equal(state.readings.as_written, 'iron on fabirc adhesive');
+    assert.equal(state.readings.correction_1, 'hemming tape');
+    assert.deepEqual(state.equivalentTerms, { correction_1: ['iron on fabric adhesive'] });
+    return Response.json({ answers: [
+      { name: 'fit', type: 'choice', choice: 'correction_1' },
+      { name: 'rarity_correction_1', type: 'choice', choice: 'vent' },
+    ] });
+  });
+  const { game, jump } = setup(t, decide, { forDay: () => [question, ...rest] });
+  const misspelling = game.startRound(game.context(day, 'player1', channel));
+  const canonical = game.startRound(game.context(day, 'player2', channel));
+  jump(readMs);
+  assert.deepEqual((await game.submit(misspelling, 'iron-on fabirc adhesive')).dive.results[0], {
+    tier: 'vent', answer: 'Hemming Tape', correction: 'iron-on fabirc adhesive',
+  });
+  assert.equal((await game.submit(canonical, 'hemming tapes')).dive.results[0].tier, 'vent');
+  assert.equal(calls, 1);
+});
+
+test('formats displayed answers and scores alternate spellings of a known name once', async (t) => {
+  assert.equal(formatAnswer('macaroni and cheese'), 'Macaroni and Cheese');
+  assert.equal(formatAnswer('cafe au lait', {}, 'café au lait'), 'Café Au Lait');
+  assert.equal(formatAnswer('c', {}, 'C++'), 'C++');
+  assert.equal(formatAnswer('iphone 15 pro max'), 'iPhone 15 Pro Max');
+  assert.equal(formatAnswer('pierre de fermat'), 'Pierre de Fermat');
+  assert.equal(formatAnswer('mri machine'), 'MRI Machine');
+  assert.equal(formatAnswer('coca cola'), 'Coca-Cola');
+  assert.equal(formatAnswer('usb c cable', {}, 'usb-c cable'), 'USB-C Cable');
+  assert.equal(formatAnswer('the godfather part ii'), 'The Godfather Part II');
+  assert.equal(formatAnswer('chex mix'), 'Chex Mix');
+  assert.equal(formatAnswer('j r r tolkien', {}, 'j.r.r. tolkien'), 'J.R.R. Tolkien');
+  assert.equal(formatAnswer('weiss schwarz cards'), 'Weiß Schwarz Cards');
+  assert.equal(formatAnswer('weiss schwarz card', {}, 'WEISS SCHWARZ CARDS'), 'Weiß Schwarz Cards');
+  assert.equal(formatAnswer('weiss', { letterCount: 5 }), 'Weiss');
+
+  const [first, ...rest] = puzzles.forDay(day);
+  const question = { ...first, prompt: 'Name something you could collect.' };
+  let calls = 0;
+  const { game, jump } = setup(t, async ({ answer }) => {
+    calls += 1;
+    assert.equal(answer, 'weiss schwarz card');
+    return { answer, tier: 'vent' };
+  }, { forDay: () => [question, ...rest] });
+  const forms = ['weiss schwarz card', 'weiß schwarz cards', 'weiβ schwarz cards'];
+  const rounds = forms.map((_, i) => game.startRound(game.context(day, 'player' + i, channel)));
+  jump(readMs);
+  const results = await Promise.all(rounds.map((round, i) => game.submit(round, forms[i])));
+  assert.equal(calls, 1);
+  for (const [index, result] of results.entries()) {
+    assert.deepEqual(result.dive.results[0], {
+      tier: 'vent', answer: index === 0 ? 'Weiß Schwarz Card' : 'Weiß Schwarz Cards', correction: null,
+    });
+  }
+});
+
+test('noun normalization preserves named answers, literal spelling, and ambiguous plurals', () => {
+  const [general] = puzzles.forDay(day);
+  const literal = puzzles.forDay(day).find(({ id }) => id === 'sample-four-letter-animal');
+  assert.equal(speller.canonical(general, 'safety pins'), 'safety pin');
+  assert.equal(speller.canonical(general, 'jewelries'), 'jewelry');
+  assert.equal(speller.canonical(general, 'fishes'), 'fish');
+  assert.equal(speller.canonical(general, 'angelfishes'), 'angelfish');
+  assert.equal(speller.canonical(general, 'kombuchas'), 'kombucha');
+  assert.equal(speller.canonical(general, 'teeths'), 'tooth');
+  assert.equal(speller.canonical(general, 'watercolours'), 'watercolor');
+  assert.equal(speller.canonical(general, 'hoody'), 'hoodie');
+  assert.equal(speller.canonical(general, 'axes'), 'axes');
+  assert.equal(speller.canonical(general, 'glasses'), 'glasses');
+  assert.equal(speller.canonical(general, 'tongs'), 'tongs');
+  assert.equal(speller.canonical(literal, 'cats'), 'cats');
+  assert.equal(speller.canonical({ ...general, prompt: 'Name a band.' }, 'the artists'), 'the artists');
+  assert.equal(speller.canonical({ ...general, prompt: 'Name an actor.' }, 'tom hanks'), 'tom hanks');
+  assert.equal(speller.canonical({ ...general, prompt: 'Name an ancient philosopher.' }, 'pythagoras'), 'pythagoras');
+});
+
+test('the local shortlist catches a known word inside a mistyped phrase and regional vocabulary', () => {
+  const question = { ...puzzles.forDay(day)[0], answers: [] };
+  assert.ok(speller.lookup(question, 'red appel').candidates.slice(0, 2).includes('red apple'));
+  assert.ok(speller.lookup(question, 'watercolro').candidates.slice(0, 2).includes('watercolor'));
+  assert.equal(speller.lookup(question, 'chili sauec').candidates[0], 'chili sauce');
+  assert.ok(speller.lookup(question, 'chainmali').candidates.slice(0, 2).includes('chain mail'));
+  assert.ok(speller.lookup(question, 'breda').candidates.slice(0, 2).includes('bread'));
+  const city = { ...question, prompt: 'Name a city.' };
+  assert.equal(speller.canonical(city, 'new york cities'), 'new york cities');
+  assert.ok(speller.lookup(city, 'new york cities').candidates.slice(0, 2).includes('new york city'));
+});
+
+test('a successful correction can replace a cached miss while preserving the shared tier', (t) => {
+  const { store } = setup(t);
+  const miss = { tier: 'miss', answer: '' };
+  const accepted = { tier: 'vent', answer: 'window marker' };
+  store.remember('revision', 'window marker', '', miss);
+  assert.deepEqual(store.remember('revision', 'window markr', 'window marker', accepted), accepted);
+  assert.deepEqual(store.ruling('revision', 'window marker'), accepted);
+  assert.deepEqual(store.remember('revision', 'windo marker', 'window marker', { ...accepted, tier: 'drift' }), accepted);
+});
+
+test('revised fit rules can retry an old rejection and retain an accepted tier', async (t) => {
+  const [question] = puzzles.forDay(day);
+  const hits = [];
+  const { game, store, jump } = setup(t, async ({ answer }) => {
+    hits.push(answer);
+    return answer === 'hem tape' ? { tier: 'vent', answer } : { tier: 'miss', answer: '' };
+  });
+  const revision = 'v4:' + question.version;
+  store.remember(revision, 'hem tape', '', { tier: 'miss', answer: '' });
+  store.remember(revision, 'cloth guide', 'cloth guide', { tier: 'current', answer: 'cloth guide' });
+  const players = ['first', 'second', 'third'].map((user) => game.startRound(game.context(day, user, channel)));
+  jump(readMs);
+  assert.equal((await game.submit(players[0], 'hem tapes')).dive.results[0].tier, 'vent');
+  assert.equal((await game.submit(players[1], 'cloth guides')).dive.results[0].tier, 'current');
+  const rejected = await game.submit(players[2], 'planet');
+  assert.match(rejected.notice, /didn’t fit/);
+  assert.match((await game.submit(rejected, 'planet')).notice, /didn’t fit/);
+  assert.deepEqual(hits, ['hem tape', 'planet']);
 });
 
 test('new answers reach the provider beyond the former request caps', async (t) => {
@@ -208,7 +360,7 @@ test('a published question uses revised judging rules and retries a cached rejec
   assert.equal(resumed.dive.deadline, state.dive.deadline);
   assert.deepEqual(store.edition(date, scheduled), old);
   const scored = await game.submit(resumed, 'herb butter');
-  assert.deepEqual(scored.dive.results[round], { tier: 'trench', answer: 'herb butter', correction: null });
+  assert.deepEqual(scored.dive.results[round], { tier: 'trench', answer: 'Herb Butter', correction: null });
   assert.equal(lookupCount, 1);
 });
 

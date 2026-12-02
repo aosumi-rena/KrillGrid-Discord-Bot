@@ -1,8 +1,10 @@
 import { DecisionError } from './decision.js';
 import { createHash } from 'node:crypto';
+import { foldAnswerNames, formatAnswer, isLiteralAnswer } from './answer-format.js';
 import { dateKey, matchesAnswerSpelling, MAX_ANSWER, normalize, READ_SECONDS, ROUNDS } from './puzzles.js';
 
-const policyVersion = 'v3';
+const policyVersion = 'v4';
+const fitVersion = 'v4-fit3';
 
 export function createGame({ config, puzzles, store, speller, decide, now = Date.now }) {
   const inFlight = new Map();
@@ -38,15 +40,19 @@ export function createGame({ config, puzzles, store, speller, decide, now = Date
   }
 
   async function judge(question, answer) {
-    const key = normalize(answer);
-    if (!key || answer.length > MAX_ANSWER) return { error: 'Enter a single answer of up to 64 characters.' };
+    const normalized = normalize(answer);
+    if (!normalized || answer.length > MAX_ANSWER) return { error: 'Enter a single answer of up to 64 characters.' };
+    const key = speller.canonical(question, normalized);
     const { known, candidates } = speller.lookup(question, key);
     if (known) return { tier: known.tier, answer: known.name };
     if (!matchesAnswerSpelling(question, key) && candidates.length === 0) return { tier: 'miss', answer: '' };
 
     const version = policyVersion + ':' + question.version;
+    const rejectionVersion = fitVersion + ':' + question.version;
     const cached = store.ruling(version, key);
-    if (cached) return cached;
+    if (cached && cached.tier !== 'miss') return cached;
+    const cachedRejection = store.ruling(rejectionVersion, key);
+    if (cachedRejection) return cachedRejection;
     if (!config.decision.key) return { error: 'The judge is offline. Try another answer or skip.' };
 
     const flightKey = version + '/' + key;
@@ -54,12 +60,21 @@ export function createGame({ config, puzzles, store, speller, decide, now = Date
 
     const pending = (async () => {
       try {
-        // Send normalized data so the cached answer also looks the same for later players.
-        const ruling = await decide({ question, answer: key, candidates, anchors: speller.anchors(question) });
-        const canonical = ruling.answer ? normalize(ruling.answer) : '';
+        const corrections = candidates.map((candidate) => speller.canonical(question, normalize(candidate)));
+        const equivalentTerms = Object.fromEntries([key, ...corrections]
+          .map((reading) => [reading, speller.equivalents(question, reading)])
+          .filter(([, terms]) => terms.length));
+        const ruling = await decide({
+          question, answer: key, candidates: corrections,
+          anchors: speller.anchors(question), equivalentTerms,
+        });
+        const canonical = ruling.answer ? speller.canonical(question, normalize(ruling.answer)) : '';
         const local = canonical && speller.lookup(question, canonical).known;
-        const result = local ? { tier: local.tier, answer: local.name } : ruling;
-        return store.remember(version, key, canonical, result);
+        const result = local ? { tier: local.tier, answer: local.name } : { ...ruling, answer: canonical };
+        if (result.tier !== 'miss') return store.remember(version, key, canonical, result);
+        const accepted = store.ruling(version, key);
+        if (accepted && accepted.tier !== 'miss') return accepted;
+        return store.remember(rejectionVersion, key, '', result);
       } catch (error) {
         if (!(error instanceof DecisionError)) throw error;
         console.warn(error.message);
@@ -98,10 +113,15 @@ export function createGame({ config, puzzles, store, speller, decide, now = Date
       if (!paused.changed) return { ...state, ...paused };
       const checking = { ...state, dive: paused.dive };
       try {
-        const result = await judge(state.questions[dive.round], answer.trim());
+        const question = state.questions[dive.round];
+        const typed = answer.trim();
+        const result = await judge(question, typed);
         if (result.tier && result.tier !== 'miss') {
-          const correction = normalize(answer) === normalize(result.answer) ? null : answer.trim();
-          return record(checking, { ...result, correction });
+          const spelling = isLiteralAnswer(question) ? normalize : (value) => foldAnswerNames(normalize(value));
+          const display = formatAnswer(result.answer, question, typed);
+          const inputSpelling = spelling(typed);
+          const correction = [result.answer, display].some((value) => spelling(value) === inputSpelling) ? null : typed;
+          return record(checking, { ...result, answer: display, correction });
         }
         if (final) {
           return record(checking, { tier: 'miss', answer: '', cause: 'timeout', attempt: answer.trim(), issue: result.error });

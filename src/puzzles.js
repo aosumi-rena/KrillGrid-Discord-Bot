@@ -4,11 +4,11 @@ import { readFileSync } from 'node:fs';
 export const ROUNDS = 7;
 export const READ_SECONDS = 3;
 export const TIERS = Object.freeze({
-  drift: { label: 'Drift', points: 1, color: 0x748ca3, tile: '⬜', guide: 'An immediate, standard answer' },
-  current: { label: 'Current', points: 3, color: 0x49bfc4, tile: '🟦', guide: 'Familiar, but less obvious for this prompt' },
-  vent: { label: 'Vent', points: 6, color: 0x58bd86, tile: '🟩', guide: 'A less frequently recalled example' },
-  trench: { label: 'Trench', points: 10, color: 0xb099ff, tile: '🟪', guide: 'A niche example players seldom give' },
-  lantern: { label: 'Lantern', points: 15, color: 0xffbf55, tile: '🟨', guide: 'A fitting answer almost nobody would think to give' },
+  drift: { label: 'Drift', points: 1, color: 0x748ca3, tile: '⬜', guide: 'One of the first answers many players would give' },
+  current: { label: 'Current', points: 3, color: 0x49bfc4, tile: '🟦', guide: 'A familiar answer players could readily think of after the obvious ones' },
+  vent: { label: 'Vent', points: 6, color: 0x58bd86, tile: '🟩', guide: 'A less expected example still readily recalled by people familiar with the category' },
+  trench: { label: 'Trench', points: 10, color: 0xb099ff, tile: '🟪', guide: 'A credible but overlooked, regional, or specialized answer that few players would recall quickly' },
+  lantern: { label: 'Lantern', points: 15, color: 0xffbf55, tile: '🟨', guide: 'An exceptional answer for this prompt, such as a specific regional example or a particularly surprising use that very few players would give' },
   miss: { label: 'Empty net', points: 0, color: 0x47516a, tile: '⬛' },
 });
 export const VALID_TIERS = Object.keys(TIERS).filter((tier) => tier !== 'miss');
@@ -62,7 +62,7 @@ export function loadPuzzles(path) {
       throw new Error(`Each puzzle must have exactly ${ROUNDS} questions.`);
     }
     return questions.map((question) => {
-      const { id, prompt, rule, answers, letterCount, answerSuffix } = question;
+      const { id, prompt, rule, answers, letterCount, answerSuffix, equivalentAnswers } = question;
       if (!/^[a-z0-9-]{1,48}$/.test(id) || seen.has(id) || typeof prompt !== 'string'
           || !prompt.trim() || prompt.length > 160 || typeof rule !== 'string' || !rule.trim()
           || !Array.isArray(answers) || answers.length === 0) {
@@ -90,11 +90,31 @@ export function loadPuzzles(path) {
           keys.set(key, name);
         }
       }
+      if (equivalentAnswers !== undefined) {
+        if (!Array.isArray(equivalentAnswers)) throw new Error(`Invalid equivalent answers in ${id}.`);
+        const claimed = new Map();
+        for (const group of equivalentAnswers) {
+          const { name, aliases } = group ?? {};
+          if (typeof name !== 'string' || !Array.isArray(aliases) || !aliases.length) {
+            throw new Error(`Invalid equivalent answers in ${id}.`);
+          }
+          const canonical = normalize(name);
+          for (const variant of [name, ...aliases]) {
+            const key = typeof variant === 'string' ? normalize(variant) : '';
+            if (!key || variant.length > MAX_ANSWER || !matchesAnswerSpelling(question, variant)
+                || (claimed.has(key) && claimed.get(key) !== canonical)) {
+              throw new Error(`Invalid or conflicting equivalent answer in ${id}.`);
+            }
+            claimed.set(key, canonical);
+          }
+        }
+      }
       const version = createHash('sha256').update(JSON.stringify(question)).digest('hex');
       return {
         id, prompt, rule, answers, version,
         ...(letterCount === undefined ? {} : { letterCount }),
         ...(answerSuffix === undefined ? {} : { answerSuffix }),
+        ...(equivalentAnswers === undefined ? {} : { equivalentAnswers }),
       };
     });
   };

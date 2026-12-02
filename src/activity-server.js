@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createActivityAuth, HttpError } from './activity-auth.js';
+import { formatAnswer } from './answer-format.js';
 import { MAX_ANSWER, MAX_POINTS, METRES_PER_POINT, ROUNDS, TIERS } from './puzzles.js';
 import { root } from './config.js';
 
@@ -49,8 +50,10 @@ async function readJson(request) {
 
 function view(state, config, store, now) {
   const { dive, edition, questions, notice, channel } = state;
+  const results = dive.results.map((result, index) => result.answer
+    ? { ...result, answer: formatAnswer(result.answer, questions[index]) } : result);
   return {
-    day: dive.day, edition, round: dive.round, points: dive.points, results: dive.results,
+    day: dive.day, edition, round: dive.round, points: dive.points, results,
     opensAt: dive.answer_opens, deadline: dive.deadline, serverTime: now(),
     streak: dive.streak, crewStreak: store.crew(channel, dive.day)?.streak ?? null,
     prompt: dive.deadline !== null ? questions[dive.round]?.prompt : null,

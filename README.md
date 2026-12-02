@@ -67,7 +67,7 @@ Use `jev` with other System One-compatible endpoints. Use `openai-chat` for Chat
 
 The bot checks curated answers, aliases, and clear typos locally. It downloads and verifies [SymSpell's corpus-trained English unigram and bigram frequency data](https://github.com/wolfgarbe/SymSpell) on first run. The local model ranks spelling candidates and curated examples for the judge. The pretrained files are kept in the data directory and are absent from the repository and image layers.
 
-On a cache miss, the provider receives the prompt, rules, normalized answer, spelling candidates, and curated rarity examples. One request asks which reading fits and separately estimates the rarity of each candidate. An unconventional answer can score when it meets the question's conditions. The bot saves the selected reading and tier per judging version so repeat submissions get the same result. The provider receives no Discord IDs, guild metadata, or tokens other than its own authentication key.
+On a cache miss, the provider receives the prompt, rules, normalized answer, spelling candidates, and curated rarity examples. One request asks which reading fits and separately estimates the rarity of each candidate. Clear singular and plural forms share a ruling and rarity. Prompts about exact spellings or names preserve their literal forms. An unconventional answer can score when it meets the question's conditions. The bot saves the selected reading and tier per judging version. The provider receives no Discord IDs, guild metadata, or tokens other than its own authentication key.
 
 Players in the selected Discord server can submit new answers to the configured decision provider. The provider handles usage and billing. Curated and cached answers require no API call. [OpenAI Decisions usage](https://developers.openai.com/api/docs/guides/decisions#monitor-usage)
 
@@ -76,6 +76,10 @@ Players in the selected Discord server can submit new answers to the configured 
 [`puzzles/daily.json`](puzzles/daily.json) is the playable seven-question sample and format reference. Set `rotationStart` to the first date of your rotation. Add seven-question sets under `rotation`, or schedule a set under `dated` with a `YYYY-MM-DD` key. Each question needs a unique ID, a prompt, judging rules, and curated answers with optional aliases. Use `drift`, `current`, `vent`, `trench`, or `lantern` for answer tiers.
 
 Use `letterCount` for an exact single-word letter count or `answerSuffix` for an exact ending. The app checks those conditions locally for the submitted text and any spelling corrections.
+
+Use optional `equivalentAnswers` entries with a `name` and `aliases` to share one judge ruling across labels for the same concept. Curated answers can set a fixed tier instead.
+
+Keep judging rules focused on the conditions the prompt actually requires. Include both obvious and unusual examples across the curated tiers so the judge has a useful range for that question.
 
 Set `KRILLGRID_PUZZLE_PATH` to use a different puzzle file. With Docker, copy the file into the persistent volume with `docker compose cp your-puzzles.json bot:/var/lib/krillgrid/daily.json`, set `KRILLGRID_PUZZLE_PATH=/var/lib/krillgrid/daily.json` in `.env`, and recreate the container.
 
